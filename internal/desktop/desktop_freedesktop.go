@@ -3,6 +3,8 @@
 package desktop
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -144,12 +147,16 @@ func PanelTheme() Theme {
 }
 
 // plasmaPanel reads the panel's color from the Plasma theme named in
-// plasmarc: its colors file's window background. The files are read with
-// KDE's own reader where it is installed and answers in time (see kdeRead),
-// and otherwise the way KConfig reads them (see kconfigValue). It returns
-// Unknown when the theme
-// has no colors file, as themes that follow the color scheme do, or when
-// that file sets no usable window background.
+// plasmarc: its colors file's window background. It reads the files with
+// KDE's own reader where one is installed and answers in time (see
+// kdeReader.read), and otherwise the way KConfig reads them (see
+// kconfigValue). It returns Unknown when the theme has no colors file, as
+// themes that follow the color scheme do, or when that file sets no usable
+// window background.
+//
+// Only KDE's reader includes kdeglobals, as Plasma does. Without it, a
+// colors file with no window background gives Unknown rather than the color
+// scheme's background, and the caller asks the portal instead.
 func plasmaPanel(configs, datas []string) Theme {
 	rcs := make([]string, len(configs))
 	for i, dir := range configs {
@@ -198,9 +205,14 @@ func plasmaPanel(configs, datas []string) Theme {
 // replace them.
 var kdeReaders = []string{"kreadconfig6", "kreadconfig5"}
 
-// kdeReadTimeout bounds one read. KConfig blocks on a FIFO, and a reader
-// can be slow to start at login; either way the Go port answers instead.
-var kdeReadTimeout = 2 * time.Second
+// kdeReadTimeout bounds one read, and kdeFirstReadTimeout the first one,
+// which can be slow while a login loads Qt for the first time. KConfig
+// blocks on a FIFO, and a reader can be slow to start; either way the Go
+// port answers instead.
+var (
+	kdeFirstReadTimeout = 5 * time.Second
+	kdeReadTimeout      = 2 * time.Second
+)
 
 // kdeUnset is the default the reader is told to print when the key is not
 // set, so that an empty value can be told apart.
@@ -209,7 +221,7 @@ const kdeUnset = "\x01tailmix-tray: unset\x01"
 // kdeReader reads with KDE's own reader until one read fails to answer in
 // time, after which it leaves the rest to the Go port, so that a slow
 // reader delays startup only once.
-type kdeReader struct{ off bool }
+type kdeReader struct{ tried, off bool }
 
 // read reads a key with KDE's own reader, which reads what Plasma does,
 // language-specific entries included, as long as the tray runs with the
@@ -223,27 +235,28 @@ func (k *kdeReader) read(configs []string, file, group, key string) (value strin
 	if k.off {
 		return "", false, false
 	}
+	env, utf8Out := kdeEnv(configs)
 	for _, name := range kdeReaders {
 		path, err := exec.LookPath(name)
 		if err != nil {
 			continue
 		}
 		args := []string{"--file", file, "--group", group, "--key", key, "--default", kdeUnset}
-		if name == "kreadconfig6" {
-			args = append([]string{"--include-globals"}, args...)
+		globals := filepath.Base(name) == "kreadconfig6"
+		out, err, timedOut := k.run(path, env, globals, args)
+		var exit *exec.ExitError
+		if globals && errors.As(err, &exit) && bytes.Contains(exit.Stderr, []byte("include-globals")) {
+			// An early kreadconfig6 without --include-globals: read
+			// without kdeglobals rather than not at all.
+			out, err, timedOut = k.run(path, env, false, args)
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), kdeReadTimeout)
-		cmd := exec.CommandContext(ctx, path, args...)
-		cmd.Env = kdeEnv(configs)
-		cmd.WaitDelay = 500 * time.Millisecond
-		out, err := cmd.Output()
-		timedOut := err != nil && ctx.Err() != nil
-		cancel()
 		if timedOut {
 			k.off = true
 			return "", false, false
 		}
-		if err != nil || !utf8.Valid(out) {
+		// A reader that could not print UTF-8 prints '?' for what it
+		// could not encode; the port reads such a value correctly.
+		if err != nil || !utf8.Valid(out) || !utf8Out && bytes.ContainsRune(out, '?') {
 			continue
 		}
 		v := strings.TrimSuffix(string(out), "\n")
@@ -255,26 +268,109 @@ func (k *kdeReader) read(configs []string, file, group, key string) (value strin
 	return "", false, false
 }
 
-// kdeEnv is the environment with the config directories set to configs.
-// With no system directories it names one that doesn't exist, since Qt
-// reads an empty XDG_CONFIG_DIRS as /etc/xdg. Without LC_ALL it sets
-// LC_CTYPE to UTF-8, so the reader doesn't mangle the value printing it.
-func kdeEnv(configs []string) []string {
-	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
+// run runs one read, with --include-globals if globals is set. timedOut
+// is true if it did not finish in time.
+func (k *kdeReader) run(path string, env []string, globals bool, args []string) (out []byte, err error, timedOut bool) {
+	if globals {
+		args = append([]string{"--include-globals"}, args...)
+	}
+	limit := kdeReadTimeout
+	if !k.tried {
+		k.tried, limit = true, kdeFirstReadTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.Env = env
+	cmd.WaitDelay = 500 * time.Millisecond
+	out, err = cmd.Output()
+	return out, err, err != nil && ctx.Err() != nil
+}
+
+// localeCategories are the locale categories other than LC_CTYPE.
+var localeCategories = []string{
+	"LC_COLLATE", "LC_MESSAGES", "LC_MONETARY", "LC_NUMERIC", "LC_TIME",
+	"LC_ADDRESS", "LC_IDENTIFICATION", "LC_MEASUREMENT", "LC_NAME", "LC_PAPER", "LC_TELEPHONE",
+}
+
+// kdeEnv is the environment for KDE's reader, with the config directories
+// set to configs. With no system directories it names one that doesn't
+// exist, since Qt reads an empty XDG_CONFIG_DIRS as /etc/xdg.
+//
+// A Qt 5 reader prints in the locale's character set, so kdeEnv makes that
+// UTF-8 when it isn't, and changes nothing else the reader reads from the
+// locale, such as the language of localized entries: a non-UTF-8 LC_ALL
+// becomes the same value in each other category. utf8OK is false if the
+// system has no UTF-8 locale to use.
+func kdeEnv(configs []string) (env []string, utf8OK bool) {
+	env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		return strings.HasPrefix(kv, "XDG_CONFIG_HOME=") || strings.HasPrefix(kv, "XDG_CONFIG_DIRS=")
 	})
-	if os.Getenv("LC_ALL") == "" {
-		env = append(slices.DeleteFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "LC_CTYPE=") }), "LC_CTYPE=C.UTF-8")
+	all := os.Getenv("LC_ALL")
+	ctype := cmp.Or(all, os.Getenv("LC_CTYPE"), os.Getenv("LANG"))
+	utf8OK = isUTF8Locale(ctype)
+	if !utf8OK {
+		if loc := utf8Locale(); loc != "" {
+			utf8OK = true
+			drop := []string{"LC_CTYPE"}
+			if all != "" {
+				drop = append(drop, "LC_ALL")
+				drop = append(drop, localeCategories...)
+			}
+			env = slices.DeleteFunc(env, func(kv string) bool {
+				name, _, _ := strings.Cut(kv, "=")
+				return slices.Contains(drop, name)
+			})
+			if all != "" {
+				for _, c := range localeCategories {
+					env = append(env, c+"="+all)
+				}
+			}
+			env = append(env, "LC_CTYPE="+loc)
+		}
 	}
 	if len(configs) == 0 {
-		return env
+		return env, utf8OK
 	}
 	sys := strings.Join(configs[1:], ":")
 	if sys == "" {
 		sys = "/nonexistent/tailmix-tray"
 	}
-	return append(env, "XDG_CONFIG_HOME="+configs[0], "XDG_CONFIG_DIRS="+sys)
+	return append(env, "XDG_CONFIG_HOME="+configs[0], "XDG_CONFIG_DIRS="+sys), utf8OK
 }
+
+// isUTF8Locale reports whether a locale name, such as en_US.UTF-8, names
+// the UTF-8 character set.
+func isUTF8Locale(name string) bool {
+	_, set, _ := strings.Cut(name, ".")
+	set, _, _ = strings.Cut(set, "@")
+	set = strings.ToLower(set)
+	return set == "utf-8" || set == "utf8"
+}
+
+// utf8Locale returns a UTF-8 locale the system has, preferring C.UTF-8,
+// or "" if it has none. It asks `locale -a` once. Tests replace it.
+var utf8Locale = sync.OnceValue(func() string {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "locale", "-a").Output()
+	if err != nil {
+		return ""
+	}
+	var first string
+	for _, name := range strings.Fields(string(out)) {
+		if !isUTF8Locale(name) {
+			continue
+		}
+		if lang, _, _ := strings.Cut(name, "."); lang == "C" {
+			return name
+		}
+		if first == "" {
+			first = name
+		}
+	}
+	return first
+})
 
 // configDirs lists the XDG config directories, highest priority first: the
 // user's own, then Plasma's kdedefaults if it exists, then the system ones.

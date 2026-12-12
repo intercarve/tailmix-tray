@@ -14,8 +14,8 @@ import (
 )
 
 // kconfigValue reads one key from a cascade of KDE config files the way
-// KConfig does, for when KDE's own reader is missing (see kdeRead). It
-// follows KConfig (KConfigIniBackend::parseConfig, KEntryMap::setEntry and
+// KConfig does, for when KDE's own reader is missing or slow (see
+// kdeReader.read). It follows KConfig (KConfigIniBackend::parseConfig, KEntryMap::setEntry and
 // KConfigPrivate::expandString in KF6). paths are listed highest priority
 // first, as XDG directories are; paths[0] is the user's own file and the
 // rest are defaults.

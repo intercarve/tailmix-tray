@@ -296,10 +296,10 @@ func plasmaFiles(t *testing.T, theme string) (configs, datas []string) {
 	return configs, datas
 }
 
-// fakeReader installs a shell script as the only KDE reader.
-func fakeReader(t *testing.T, script string) {
+// fakeReader installs a shell script as the only KDE reader, named name.
+func fakeReader(t *testing.T, name, script string) {
 	t.Helper()
-	p := filepath.Join(t.TempDir(), "kreadconfig-fake")
+	p := filepath.Join(t.TempDir(), name)
 	if err := os.WriteFile(p, []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -311,16 +311,16 @@ func fakeReader(t *testing.T, script string) {
 func TestPlasmaPanelKDEReader(t *testing.T) {
 	// The reader's answer wins over the Go port's.
 	configs, datas := plasmaFiles(t, "light")
-	fakeReader(t, `case "$*" in *BackgroundNormal*) echo 20,20,20;; *) echo dark;; esac`)
+	fakeReader(t, "kreadconfig-fake", `case "$*" in *BackgroundNormal*) echo 20,20,20;; *) echo dark;; esac`)
 	if got := plasmaPanel(configs, datas); got != Dark {
 		t.Errorf("with the reader: plasmaPanel = %v, want Dark", got)
 	}
 
 	// A reader that doesn't answer in time leaves the Go port to answer,
 	// after one wait only.
-	defer func(d time.Duration) { kdeReadTimeout = d }(kdeReadTimeout)
-	kdeReadTimeout = 100 * time.Millisecond
-	fakeReader(t, "exec sleep 10")
+	defer func(first, d time.Duration) { kdeFirstReadTimeout, kdeReadTimeout = first, d }(kdeFirstReadTimeout, kdeReadTimeout)
+	kdeFirstReadTimeout, kdeReadTimeout = 100*time.Millisecond, 50*time.Millisecond
+	fakeReader(t, "kreadconfig-fake", "exec sleep 10")
 	start := time.Now()
 	within(t, "plasmaPanel with a slow reader", func() {
 		if got := plasmaPanel(configs, datas); got != Light {
@@ -329,6 +329,104 @@ func TestPlasmaPanelKDEReader(t *testing.T) {
 	})
 	if took := time.Since(start); took > 1500*time.Millisecond {
 		t.Errorf("slow reader held plasmaPanel up for %v", took)
+	}
+}
+
+func TestKDEReadFirstWait(t *testing.T) {
+	// The first read may take longer than the rest, as at login.
+	defer func(first, d time.Duration) { kdeFirstReadTimeout, kdeReadTimeout = first, d }(kdeFirstReadTimeout, kdeReadTimeout)
+	kdeFirstReadTimeout, kdeReadTimeout = 2*time.Second, 50*time.Millisecond
+	fakeReader(t, "kreadconfig-fake", "sleep 0.3; echo dark")
+	k := &kdeReader{}
+	if v, ok, read := k.read(nil, "plasmarc", "Theme", "name"); v != "dark" || !ok || !read {
+		t.Errorf("slow first read = %q, %v, %v; want dark", v, ok, read)
+	}
+	if _, _, read := k.read(nil, "plasmarc", "Theme", "name"); read {
+		t.Error("a later read as slow as the first was not cut short")
+	}
+}
+
+func TestKDEReadWithoutGlobalsFlag(t *testing.T) {
+	// A kreadconfig6 that doesn't know --include-globals still answers.
+	fakeReader(t, "kreadconfig6", `case "$1" in --include-globals) echo "kreadconfig6: Unknown option 'include-globals'." >&2; exit 1;; esac; echo dark`)
+	if v, ok, read := (&kdeReader{}).read(nil, "plasmarc", "Theme", "name"); v != "dark" || !ok || !read {
+		t.Errorf("read = %q, %v, %v; want dark", v, ok, read)
+	}
+}
+
+func TestKDEEnv(t *testing.T) {
+	defer func(f func() string) { utf8Locale = f }(utf8Locale)
+	get := func(env []string, name string) (string, bool) {
+		for _, kv := range env {
+			if k, v, _ := strings.Cut(kv, "="); k == name {
+				return v, true
+			}
+		}
+		return "", false
+	}
+	for _, name := range []string{"LC_ALL", "LC_CTYPE", "LANG", "LC_MESSAGES"} {
+		t.Setenv(name, "")
+		os.Unsetenv(name)
+	}
+
+	// A UTF-8 locale is left alone.
+	utf8Locale = func() string { return "C.UTF-8" }
+	t.Setenv("LANG", "de_DE.UTF-8")
+	env, ok := kdeEnv([]string{"/home"})
+	if _, set := get(env, "LC_CTYPE"); set || !ok {
+		t.Errorf("UTF-8 LANG: LC_CTYPE set %v, utf8OK %v", set, ok)
+	}
+	if v, _ := get(env, "XDG_CONFIG_DIRS"); v != "/nonexistent/tailmix-tray" {
+		t.Errorf("no system dirs: XDG_CONFIG_DIRS = %q", v)
+	}
+
+	// A non-UTF-8 LANG gets a UTF-8 LC_CTYPE.
+	t.Setenv("LANG", "de_DE.ISO-8859-1")
+	env, ok = kdeEnv(nil)
+	if v, _ := get(env, "LC_CTYPE"); v != "C.UTF-8" || !ok {
+		t.Errorf("ISO LANG: LC_CTYPE = %q, utf8OK %v", v, ok)
+	}
+
+	// A non-UTF-8 LC_ALL moves to the other categories.
+	t.Setenv("LC_ALL", "C")
+	t.Setenv("LC_MESSAGES", "fr_FR.UTF-8")
+	env, ok = kdeEnv(nil)
+	if _, set := get(env, "LC_ALL"); set || !ok {
+		t.Errorf("LC_ALL=C: LC_ALL still set %v, utf8OK %v", set, ok)
+	}
+	for name, want := range map[string]string{"LC_CTYPE": "C.UTF-8", "LC_MESSAGES": "C", "LC_NUMERIC": "C"} {
+		if v, _ := get(env, name); v != want {
+			t.Errorf("LC_ALL=C: %s = %q, want %q", name, v, want)
+		}
+	}
+	if n := strings.Count(strings.Join(env, "\n"), "LC_MESSAGES="); n != 1 {
+		t.Errorf("LC_MESSAGES set %d times", n)
+	}
+
+	// With no UTF-8 locale, a reader answer with '?' goes to the port.
+	utf8Locale = func() string { return "" }
+	if _, ok = kdeEnv(nil); ok {
+		t.Error("utf8OK with no UTF-8 locale")
+	}
+	fakeReader(t, "kreadconfig-fake", "echo 'Th?me'")
+	if _, _, read := (&kdeReader{}).read(nil, "plasmarc", "Theme", "name"); read {
+		t.Error("took a value with '?' from a reader that could not print UTF-8")
+	}
+	t.Setenv("LC_ALL", "")
+	t.Setenv("LANG", "en_US.UTF-8")
+	if v, _, read := (&kdeReader{}).read(nil, "plasmarc", "Theme", "name"); v != "Th?me" || !read {
+		t.Errorf("UTF-8 locale: read = %q, %v; want the '?' kept", v, read)
+	}
+}
+
+func TestIsUTF8Locale(t *testing.T) {
+	for name, want := range map[string]bool{
+		"en_US.UTF-8": true, "C.utf8": true, "sr_RS.UTF-8@latin": true,
+		"C": false, "POSIX": false, "de_DE.ISO-8859-1": false, "": false, "de_DE@euro": false,
+	} {
+		if got := isUTF8Locale(name); got != want {
+			t.Errorf("isUTF8Locale(%q) = %v, want %v", name, got, want)
+		}
 	}
 }
 
