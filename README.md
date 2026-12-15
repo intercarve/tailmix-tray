@@ -153,8 +153,13 @@ platform means adding to them:
 ## Development
 
 ```sh
-go test ./...
+make check
 ```
+
+The tests do not run on each push, so run `make check` on Linux and on a Mac
+before each release. It checks formatting and `go.mod`, runs the tests with
+and without the race detector, and builds for the other platforms. The CI
+workflow runs the same checks on GitHub, but only when started by hand.
 
 `internal/tray` has an end-to-end test that runs the tray on a private D-Bus
 session against a fake tailmixd and clicks its menu items. It needs

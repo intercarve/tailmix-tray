@@ -1,9 +1,9 @@
 name: CI
 
+# The tests run locally with `make check` before each release. This workflow
+# runs only when started by hand.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
