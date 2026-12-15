@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brianjcohen/tailmix-tray/internal/daemon"
+	"github.com/intercarve/tailmix-tray/internal/daemon"
 )
 
 func running(name string) daemon.Profile {

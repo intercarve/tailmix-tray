@@ -21,9 +21,9 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
-	"github.com/brianjcohen/tailmix-tray/internal/daemon"
-	"github.com/brianjcohen/tailmix-tray/internal/desktop"
-	"github.com/brianjcohen/tailmix-tray/internal/icon"
+	"github.com/intercarve/tailmix-tray/internal/daemon"
+	"github.com/intercarve/tailmix-tray/internal/desktop"
+	"github.com/intercarve/tailmix-tray/internal/icon"
 )
 
 // fakeDaemon serves enough of tailmixd's control API for the tray.

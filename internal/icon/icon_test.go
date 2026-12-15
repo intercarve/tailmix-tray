@@ -7,7 +7,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/brianjcohen/tailmix-tray/internal/model"
+	"github.com/intercarve/tailmix-tray/internal/model"
 )
 
 func TestStates(t *testing.T) {

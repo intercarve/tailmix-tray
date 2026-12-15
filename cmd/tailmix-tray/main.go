@@ -18,11 +18,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/brianjcohen/tailmix-tray/internal/daemon"
-	"github.com/brianjcohen/tailmix-tray/internal/desktop"
-	"github.com/brianjcohen/tailmix-tray/internal/icon"
-	"github.com/brianjcohen/tailmix-tray/internal/instance"
-	"github.com/brianjcohen/tailmix-tray/internal/tray"
+	"github.com/intercarve/tailmix-tray/internal/daemon"
+	"github.com/intercarve/tailmix-tray/internal/desktop"
+	"github.com/intercarve/tailmix-tray/internal/icon"
+	"github.com/intercarve/tailmix-tray/internal/instance"
+	"github.com/intercarve/tailmix-tray/internal/tray"
 )
 
 func main() {

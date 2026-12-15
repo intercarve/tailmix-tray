@@ -1,4 +1,4 @@
-module github.com/brianjcohen/tailmix-tray
+module github.com/intercarve/tailmix-tray
 
 go 1.24
 

@@ -5,8 +5,8 @@ package tray
 import (
 	"fyne.io/systray"
 
-	"github.com/brianjcohen/tailmix-tray/internal/icon"
-	"github.com/brianjcohen/tailmix-tray/internal/model"
+	"github.com/intercarve/tailmix-tray/internal/icon"
+	"github.com/intercarve/tailmix-tray/internal/model"
 )
 
 // setIdentity does nothing: on macOS a title is text shown beside the icon.

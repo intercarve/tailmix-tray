@@ -7,8 +7,8 @@ import (
 
 	"fyne.io/systray"
 
-	"github.com/brianjcohen/tailmix-tray/internal/desktop"
-	"github.com/brianjcohen/tailmix-tray/internal/model"
+	"github.com/intercarve/tailmix-tray/internal/desktop"
+	"github.com/intercarve/tailmix-tray/internal/model"
 )
 
 // renderMenu replaces the whole menu with one for v. Click handlers of the

@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brianjcohen/tailmix-tray/internal/daemon"
-	"github.com/brianjcohen/tailmix-tray/internal/desktop"
+	"github.com/intercarve/tailmix-tray/internal/daemon"
+	"github.com/intercarve/tailmix-tray/internal/desktop"
 )
 
 func TestOfferGrant(t *testing.T) {

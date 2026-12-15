@@ -7,8 +7,8 @@ import (
 
 	"fyne.io/systray"
 
-	"github.com/brianjcohen/tailmix-tray/internal/icon"
-	"github.com/brianjcohen/tailmix-tray/internal/model"
+	"github.com/intercarve/tailmix-tray/internal/icon"
+	"github.com/intercarve/tailmix-tray/internal/model"
 )
 
 // tailmix does not run on Windows yet; this file keeps the tray building

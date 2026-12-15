@@ -6,8 +6,8 @@ package tray
 import (
 	"context"
 
-	"github.com/brianjcohen/tailmix-tray/internal/daemon"
-	"github.com/brianjcohen/tailmix-tray/internal/icon"
+	"github.com/intercarve/tailmix-tray/internal/daemon"
+	"github.com/intercarve/tailmix-tray/internal/icon"
 )
 
 // Supported reports whether this platform has a tray.

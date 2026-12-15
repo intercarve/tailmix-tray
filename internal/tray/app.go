@@ -16,10 +16,10 @@ import (
 
 	"fyne.io/systray"
 
-	"github.com/brianjcohen/tailmix-tray/internal/daemon"
-	"github.com/brianjcohen/tailmix-tray/internal/desktop"
-	"github.com/brianjcohen/tailmix-tray/internal/icon"
-	"github.com/brianjcohen/tailmix-tray/internal/model"
+	"github.com/intercarve/tailmix-tray/internal/daemon"
+	"github.com/intercarve/tailmix-tray/internal/desktop"
+	"github.com/intercarve/tailmix-tray/internal/icon"
+	"github.com/intercarve/tailmix-tray/internal/model"
 )
 
 // Supported reports whether this platform has a tray.

@@ -15,7 +15,7 @@ import (
 	"image/png"
 	"math"
 
-	"github.com/brianjcohen/tailmix-tray/internal/model"
+	"github.com/intercarve/tailmix-tray/internal/model"
 )
 
 // Size is the icon's width and height in pixels. Tray hosts scale it down.

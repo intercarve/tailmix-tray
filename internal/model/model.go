@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/brianjcohen/tailmix-tray/internal/daemon"
+	"github.com/intercarve/tailmix-tray/internal/daemon"
 )
 
 // Glyph is the tray icon's base state.

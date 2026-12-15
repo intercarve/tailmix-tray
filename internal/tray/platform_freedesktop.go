@@ -12,8 +12,8 @@ import (
 	"fyne.io/systray"
 	"github.com/godbus/dbus/v5"
 
-	"github.com/brianjcohen/tailmix-tray/internal/icon"
-	"github.com/brianjcohen/tailmix-tray/internal/model"
+	"github.com/intercarve/tailmix-tray/internal/icon"
+	"github.com/intercarve/tailmix-tray/internal/model"
 )
 
 // setIdentity names the StatusNotifierItem. The library uses the title it

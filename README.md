@@ -60,7 +60,7 @@ anything changes. If tailmixd stops, it waits and reconnects.
 ## Install
 
 ```sh
-CGO_ENABLED=0 go install github.com/brianjcohen/tailmix-tray/cmd/tailmix-tray@latest
+CGO_ENABLED=0 go install github.com/intercarve/tailmix-tray/cmd/tailmix-tray@latest
 ```
 
 `CGO_ENABLED=0` makes the tray look up users and groups the way tailmix's
